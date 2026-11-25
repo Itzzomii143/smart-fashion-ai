@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+.venv/
+venv/
+.test-deps/
+.venv-install*.log
+
+# Local configuration and MediaPipe model assets
+.env
+models/*.task
+
+# Explicitly requested debug output only
+debug_output/
+
