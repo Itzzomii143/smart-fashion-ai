@@ -38,6 +38,19 @@ def test_invalid_image_bytes_are_rejected() -> None:
         validate_image_upload(b"not an image", "person.jpg", max_upload_bytes=1024)
 
 
+def test_phone_photo_rotation_reports_processed_dimensions() -> None:
+    # Stored landscape 800x600 with EXIF "rotate 90" (Orientation=6), as phones do.
+    image = Image.new("RGB", (800, 600), color="white")
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    buffer = BytesIO()
+    image.save(buffer, format="JPEG", exif=exif.tobytes())
+
+    result = validate_image_upload(buffer.getvalue(), "phone.jpg", max_upload_bytes=10 * 1024 * 1024)
+
+    assert (result.height, result.width) == result.bgr.shape[:2]
+
+
 def test_oversize_upload_is_rejected_before_decode() -> None:
     with pytest.raises(ImageValidationError, match="maximum upload size"):
         validate_image_upload(b"x" * 11, "person.jpg", max_upload_bytes=10)

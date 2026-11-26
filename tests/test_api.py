@@ -87,6 +87,9 @@ async def test_body_api_returns_structured_measurements(
     assert payload["measurements"]["shoulder_width"]["status"] == "estimated"
     assert payload["measurements"]["chest_circumference"]["status"] == "unsupported"
     assert payload["measurements"]["shoulder_width"]["confidence"] is None
+    assert "hip_joint_width" in payload["measurements"]
+    assert payload["scale_method"] == "landmark_span"
+    assert payload["pose_quality_issues"] == []
 
 
 async def test_body_api_rejects_unsupported_image_format(

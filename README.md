@@ -47,17 +47,20 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Download a compatible `pose_landmarker_lite.task` model from the official [MediaPipe Pose Landmarker documentation](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?tab=Python) and place it at:
+Download the `pose_landmarker_heavy.task` model from the official [MediaPipe Pose Landmarker documentation](https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker?tab=Python) and place it at:
 
 ```text
-ai-service/models/pose_landmarker_lite.task
+ai-service/models/pose_landmarker_heavy.task
 ```
 
-Or configure another local model location:
+The model file is not committed to Git (`models/*.task` is ignored), so every fresh clone needs this step. Relative paths are resolved from the `ai-service` folder, so the service works whichever folder you start it from.
+
+Optional settings (leave `POSE_LANDMARKER_MODEL_PATH` unset to use the default above; if you set it, give the full path to the exact `.task` file):
 
 ```powershell
-$env:POSE_LANDMARKER_MODEL_PATH = "C:\models\pose_landmarker_lite.task"
-$env:MAX_UPLOAD_BYTES = "10485760"  # Optional; default is 10 MB.
+$env:POSE_LANDMARKER_MODEL_PATH = "C:\full\path\to\pose_landmarker_heavy.task"
+$env:MAX_UPLOAD_BYTES = "10485760"            # default 10 MB
+$env:POSE_MIN_LANDMARK_VISIBILITY = "0.5"     # hidden landmarks below this are not measured
 ```
 
 Start the service:
@@ -107,7 +110,26 @@ Example success response:
 }
 ```
 
-Available linear keys are `shoulder_width`, `hip_width`, left/right upper arm, forearm, thigh, and lower-leg length. Missing landmarks only withhold the affected linear value when a usable full-body scale exists.
+Available linear keys are `shoulder_width`, `hip_joint_width`, left/right upper arm, forearm, thigh, and lower-leg length. All are straight-line distances between MediaPipe **joint centres**, not tape measurements on the body surface:
+
+- `shoulder_width` is narrower than shoulder breadth or a garment's shoulder seam width.
+- `hip_joint_width` (formerly `hip_width`) is the distance between the hip joints inside the pelvis. It is **not** hip breadth and must not be used as a hip size.
+
+Missing or poorly visible landmarks (below `POSE_MIN_LANDMARK_VISIBILITY`) withhold only the values that use them.
+
+Additional response fields:
+
+| Field | Meaning |
+| --- | --- |
+| `scale_method` | `silhouette` (your height matched to the person's outline from head top to feet; preferred) or `landmark_span` (fallback from eyes/nose to feet; excludes the top of the head, so values are likely overestimated). `null` when no scale was possible. |
+| `pose_quality_issues` | Codes from provisional pose checks: `not_frontal` (width values are withheld), `torso_tilted`, `left_knee_bent` / `right_knee_bent`, `left_elbow_bent` / `right_elbow_bent`. These thresholds are heuristics that still need validating against real data. |
+
+#### Photo guide for body measurement
+
+- Whole body in frame, with space above the head and below the feet.
+- Face the camera directly, stand upright, legs straight, arms slightly away from the body.
+- Phone held vertically at about waist height, roughly 2.5–3 m away.
+- Barefoot and in fitted clothing; plain, uncluttered background.
 
 ### `POST /api/v1/measurements/garment`
 
@@ -209,4 +231,18 @@ Run all tests using the Python 3.13 virtual environment:
 pytest -q
 ```
 
-The suite covers image validation, missing landmarks, invalid heights, calibration, garment-guidance fallback, invalid images/categories, and API response contracts. A real-photo smoke test additionally requires the local MediaPipe model and a fully visible, well-lit person image.
+The suite covers image validation (including phone-photo rotation), silhouette and landmark scaling, hidden landmarks, pose-quality checks, invalid heights, calibration, garment-guidance fallback, evaluation metrics, and API response contracts. Tests use synthetic landmarks and masks; they check the logic, **not** real-world accuracy.
+
+## Measuring accuracy against tape measurements
+
+No output has been validated against physical measurements yet. To measure real accuracy:
+
+1. Copy `data/ground_truth_template.csv` to `data/ground_truth.csv`. Everything in `data/` except the template is ignored by Git, because it holds personal photos and body measurements.
+2. Add one row per person: `subject_id`, `image_path` (relative to the CSV), `height_cm`, optional `weight_kg` and `sex`, and tape measurements in cm in the columns named after the API measurement. Leave a cell empty if that measurement wasn't taken.
+3. Run:
+
+```powershell
+python scripts/evaluate.py data/ground_truth.csv --predictions-out data/predictions.csv
+```
+
+For each measurement the report shows the mean absolute error, the signed bias, and the share of people within tolerance with a 95% confidence interval. There are two within-tolerance rates: one over the people a value was produced for, and one over everyone (a withheld value counts as a miss). The default tolerances in `app/evaluation/metrics.py` are proposals; override them with `--tolerances file.json`. Compare outputs only with tape measurements taken between the same anatomical points.

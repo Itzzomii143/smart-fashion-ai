@@ -67,6 +67,9 @@ def validate_image_upload(
     bgr = cv2.imdecode(encoded, cv2.IMREAD_COLOR)
     if bgr is None:
         raise ImageValidationError("The uploaded image could not be decoded.")
+    # OpenCV applies the EXIF orientation tag (phone photos), Pillow's size does
+    # not. Report the dimensions of the pixels actually processed.
+    height, width = int(bgr.shape[0]), int(bgr.shape[1])
 
     warnings: list[str] = []
     if min(width, height) < 320:

@@ -12,6 +12,11 @@ venv/
 .env
 models/*.task
 
+# Evaluation data contains personal photographs and body measurements.
+# Only the empty template is committed.
+data/*
+!data/ground_truth_template.csv
+
 # Explicitly requested debug output only
 debug_output/
 

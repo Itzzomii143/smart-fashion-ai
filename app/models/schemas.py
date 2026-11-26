@@ -1,10 +1,13 @@
-"""Shared structured types. Measurement response types are added in later modules."""
+"""Shared structured types for detection, measurement and API responses."""
 
 from __future__ import annotations
 
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+
+ScaleMethod = Literal["silhouette", "landmark_span"]
 
 
 class LandmarkCoordinates(BaseModel):
@@ -21,27 +24,36 @@ class LandmarkCoordinates(BaseModel):
 
 
 class LandmarkDetectionResponse(BaseModel):
-    """Internal contract for body-landmark detection."""
+    """Internal contract for body-landmark detection.
+
+    ``stature_pixels`` is the person's silhouette height (top of head to the
+    lowest foot pixel) when a segmentation mask is available. ``pose_height_pixels``
+    is the landmark span (eyes/nose to feet), which is shorter than standing
+    height and is only a fallback scale reference.
+    """
 
     landmarks_detected: bool
     landmarks: dict[str, LandmarkCoordinates]
     pose_height_pixels: float | None = None
+    stature_pixels: float | None = None
     frame_width_pixels: int | None = None
     frame_height_pixels: int | None = None
     pose_touches_frame_boundary: bool = False
+    silhouette_touches_frame_boundary: bool = False
     warnings: list[str] = Field(default_factory=list)
 
 
 class LinearMeasurement(BaseModel):
-    """One conservative body measurement result.
+    """One conservative measurement result.
 
-    ``confidence`` intentionally stays ``None``: this prototype has no
-    calibrated accuracy model from which a confidence value could be derived.
+    ``confidence`` stays ``None`` until a model calibrated against physical
+    measurements exists; the field accepts a 0-1 value so that can be added
+    without a contract change.
     """
 
     value: float | None
     status: str
-    confidence: None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     note: str | None = None
 
 
@@ -50,6 +62,8 @@ class BodyMeasurementResult(BaseModel):
 
     measurements: dict[str, LinearMeasurement]
     scale_cm_per_pixel: float | None
+    scale_method: ScaleMethod | None = None
+    pose_quality_issues: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -80,6 +94,8 @@ class BodyMeasurementResponse(BaseModel):
     measurements: dict[str, LinearMeasurement]
     landmarks_detected: bool
     scale_cm_per_pixel: float | None
+    scale_method: ScaleMethod | None = None
+    pose_quality_issues: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -92,4 +108,3 @@ class GarmentMeasurementResponse(BaseModel):
     calibration_used: bool
     detection_method: str
     warnings: list[str] = Field(default_factory=list)
-

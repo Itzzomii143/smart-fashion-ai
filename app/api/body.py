@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from starlette.concurrency import run_in_threadpool
 
 from app.config import settings
 from app.models.schemas import BodyMeasurementResponse
@@ -27,6 +28,7 @@ def get_pose_detector() -> PoseLandmarkDetector:
     return PoseLandmarkDetector(
         model_path=settings.pose_model_path,
         min_detection_confidence=settings.min_detection_confidence,
+        min_landmark_visibility=settings.min_landmark_visibility,
     )
 
 
@@ -43,16 +45,23 @@ async def measure_body(
 ) -> BodyMeasurementResponse:
     """Return conservative 2D linear estimates; no circumference is inferred."""
     content = await image.read()
+    # Decoding and pose inference are CPU-bound; run them off the event loop so
+    # concurrent requests and /health are not blocked.
     try:
-        validated_image = validate_image_upload(
-            content, image.filename, max_upload_bytes=settings.max_upload_bytes
+        validated_image = await run_in_threadpool(
+            validate_image_upload,
+            content,
+            image.filename,
+            max_upload_bytes=settings.max_upload_bytes,
         )
     except ImageValidationError as exc:
         _raise_image_error(exc)
 
     try:
-        detection = detector.detect(validated_image.bgr)
-        result = estimate_body_measurements(detection, height_cm)
+        detection = await run_in_threadpool(detector.detect, validated_image.bgr)
+        result = estimate_body_measurements(
+            detection, height_cm, min_visibility=settings.min_landmark_visibility
+        )
     except PoseLandmarkerUnavailableError as exc:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except InvalidHeightError as exc:
@@ -65,6 +74,8 @@ async def measure_body(
         measurements=result.measurements,
         landmarks_detected=detection.landmarks_detected,
         scale_cm_per_pixel=result.scale_cm_per_pixel,
+        scale_method=result.scale_method,
+        pose_quality_issues=result.pose_quality_issues,
         warnings=warnings,
     )
 
